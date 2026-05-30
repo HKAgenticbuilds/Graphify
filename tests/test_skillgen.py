@@ -443,61 +443,20 @@ def test_monoliths_render_inline_single_file_no_references():
 
 
 def test_monolith_roundtrip_passes_for_aider_and_devin():
-    """Each monolith is diff-clean vs v8 except the file_type enum unification."""
+    """Each monolith has no unexpected v8 drift."""
     platforms = gen.load_platforms()
     for key in ("aider", "devin"):
         problems = gen.monolith_roundtrip(platforms[key])
         assert problems == [], f"[{key}]\n" + "\n".join(problems)
 
 
-def test_monoliths_change_only_the_enum_description_and_chunk_cleanup():
-    """The rendered monolith differs from v8 on exactly the allowed lines.
-
-    Three changes are now in play for the monoliths: the file_type enum unified to
-    the six-value superset (the prose guidance line + the schema line), the
-    frontmatter description unified across all platforms, and the shell-agnostic
-    chunk-cleanup rewrite (#1172). Nothing else may differ.
-    """
+def test_monoliths_use_canonical_pipeline():
+    """Aider and Devin inline the same post-AST pipeline as split skills."""
     platforms = gen.load_platforms()
     for key in ("aider", "devin"):
-        rendered = gen.render(platforms[key])[0].content.splitlines()
-        # Strip trigger: lines from the reference — their removal (#1180) is a
-        # permitted diff alongside enum, description, and chunk-cleanup changes.
-        original = [
-            l for l in gen._normalise(gen._git_show(platforms[key].roundtrip_ref)).splitlines()
-            if not gen._is_trigger_line(l)
-        ]
-        assert len(rendered) == len(original), f"[{key}] line count changed"
-        diff_idx = [i for i, (r, o) in enumerate(zip(rendered, original)) if r != o]
-        # Four lines change: the prose enum guidance, the schema line,
-        # the frontmatter description, and the chunk-cleanup rewrite.
-        assert len(diff_idx) == 4, f"[{key}] expected 4 changed lines, got {len(diff_idx)}"
-        enum_changes = 0
-        desc_changes = 0
-        cleanup_changes = 0
-        for i in diff_idx:
-            line = rendered[i]
-            if gen.ENUM_VALUES in line or gen.ENUM_PROSE in line:
-                enum_changes += 1
-            elif line.lstrip().startswith("description:"):
-                desc_changes += 1
-                assert UNIFIED_DESCRIPTION in line, (
-                    f"[{key}] description line is not the unified text: {line!r}"
-                )
-            elif gen._is_chunk_cleanup_line(line):
-                cleanup_changes += 1
-                # The unmatched-glob abort is fixed: the rm no longer carries the
-                # bare chunk glob, and a find ... -delete sweeps the chunks.
-                assert ".graphify_chunk_*.json" not in line.split("find", 1)[0]
-            else:
-                raise AssertionError(
-                    f"[{key}] changed line {i} is none of enum/description/cleanup: {line!r}"
-                )
-        assert enum_changes == 2, f"[{key}] expected 2 enum line changes, got {enum_changes}"
-        assert desc_changes == 1, f"[{key}] expected 1 description change, got {desc_changes}"
-        assert cleanup_changes == 1, f"[{key}] expected 1 cleanup change, got {cleanup_changes}"
-        # The six-value superset replaced the five-value enum in both files.
-        assert any(gen.ENUM_VALUES in line for line in rendered)
+        rendered = gen.render(platforms[key])[0].content
+        assert "_get_extractor" in rendered, f"[{key}] skips document extractor detection"
+        assert "finalize_extraction_files" in rendered, f"[{key}] bypasses pipeline finalization"
 
 
 def test_devin_keeps_its_multi_field_frontmatter():
