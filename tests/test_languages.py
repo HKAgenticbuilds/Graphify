@@ -1,4 +1,4 @@
-"""Tests for language extractors: Java, C, C++, Ruby, C#, Kotlin, Scala, PHP, Swift, Go, Julia, Fortran, JS/TS, .NET project files."""
+"""Tests for language extractors: Java, C, C++, Ruby, C#, Kotlin, Scala, PHP, Swift, Go, Julia, Fortran, JS/TS, .NET project files, Haxe."""
 from __future__ import annotations
 from pathlib import Path
 import pytest
@@ -8,7 +8,7 @@ from graphify.extract import (
     extract_swift, extract_go, extract_julia, extract_js, extract_fortran,
     extract_groovy, extract_sln, extract_csproj, extract_razor,
     extract_dm, extract_dmi, extract_dmm, extract_dmf,
-    extract_powershell, extract_apex, extract_verilog,
+    extract_powershell, extract_apex, extract_verilog, extract_haxe,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -1677,3 +1677,59 @@ def test_systemverilog_no_dangling_edges():
     for e in r["edges"]:
         assert e["source"] in node_ids, f"dangling source: {e}"
         assert e["target"] in node_ids, f"dangling target: {e}"
+
+
+# ── Haxe ──────────────────────────────────────────────────────────────────────
+
+_needs_haxe = pytest.mark.skipif(
+    _ilu.find_spec("tree_sitter_haxe") is None,
+    reason="tree-sitter-haxe not installed (optional [haxe] extra)",
+)
+
+@_needs_haxe
+def test_haxe_no_error():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert "error" not in r
+
+@_needs_haxe
+def test_haxe_finds_class():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert any("HttpClient" in l for l in _labels(r))
+
+@_needs_haxe
+def test_haxe_finds_interface():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert any("ILoggable" in l for l in _labels(r))
+
+@_needs_haxe
+def test_haxe_finds_enum():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert any("CardSuit" in l for l in _labels(r))
+
+@_needs_haxe
+def test_haxe_finds_enum_abstract():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert any("Rank" in l for l in _labels(r))
+
+@_needs_haxe
+def test_haxe_finds_typedef():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert any("Config" in l for l in _labels(r))
+
+@_needs_haxe
+def test_haxe_finds_methods():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    labels = _labels(r)
+    assert any("get()" in l for l in labels)
+    assert any("post()" in l for l in labels)
+
+@_needs_haxe
+def test_haxe_finds_top_level_function():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert any("createClient()" in l for l in _labels(r))
+
+@_needs_haxe
+def test_haxe_splits_inherits_and_implements():
+    r = extract_haxe(FIXTURES / "sample.hx")
+    assert ("HttpClient", "BaseClient") in _edge_labels(r, "inherits")
+    assert ("HttpClient", "ILoggable") in _edge_labels(r, "implements")
